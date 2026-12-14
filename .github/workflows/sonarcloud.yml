@@ -1,0 +1,46 @@
+name: SonarCloud CI analysis
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  sonarcloud:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_WRAPPER_OUT_DIR: bw-output
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ufbt and Flipper SDK
+        run: |
+          pip install ufbt
+          ufbt update
+
+      - name: Install Build Wrapper
+        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@v8.5.1
+
+      - name: Build the app with Build Wrapper
+        # -k = keep going after a compile error, so every file is recorded
+        run: build-wrapper-linux-x86-64 --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} ufbt -k || true
+
+      - name: Show compilation database
+        run: ls -la ${{ env.BUILD_WRAPPER_OUT_DIR }} && grep -c '"file"' ${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json || true
+
+      - name: SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            --define sonar.host.url=https://sonarcloud.io
+            --define sonar.organization=bilfrux
+            --define sonar.projectKey=bilfrux_ibutton-fuzzer
+            --define sonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
